@@ -22,6 +22,11 @@ class HistorySaleResource extends Resource
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-document-chart-bar';
     protected static ?string $label = 'Historial de ventas';
 
+    public static function canViewAny(): bool
+    {
+        return userCanSeeFinancials();
+    }
+
     public static function table(Table $table): Table
     {
         return $table

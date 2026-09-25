@@ -38,4 +38,6 @@
     <div class="flex justify-end items-center mt-4">
         <h2 class="text-lg font-bold text-danger-500">Total a pagar: {{ formatMoney($total) }}</h2>
     </div>
+
+    @include('filament.pages.sales.partials.payment-methods', ['total' => $total])
 </div>

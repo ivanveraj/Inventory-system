@@ -11,6 +11,11 @@ class InventoryStats extends BaseWidget
 {
     public $isSuperAdmin;
 
+    public static function canView(): bool
+    {
+        return userCanManageStock();
+    }
+
     public function mount(): void
     {
         $this->isSuperAdmin = auth()->user()->hasRole('SuperAdmin');

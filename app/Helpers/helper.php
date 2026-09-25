@@ -150,6 +150,70 @@ if (!function_exists('getAdministrativeRoles')) {
     }
 }
 
+if (!function_exists('currentUser')) {
+    function currentUser(): ?\App\Models\User
+    {
+        $user = auth()->user();
+
+        return $user instanceof \App\Models\User ? $user : null;
+    }
+}
+
+if (!function_exists('userIsCollaborator')) {
+    function userIsCollaborator(?\App\Models\User $user = null): bool
+    {
+        return ($user ?? currentUser())?->hasRole('Colaborador') ?? false;
+    }
+}
+
+if (!function_exists('userHasAdminAccess')) {
+    /** SuperAdmin o Administrador */
+    function userHasAdminAccess(?\App\Models\User $user = null): bool
+    {
+        return ($user ?? currentUser())?->hasAnyRole(['SuperAdmin', 'Administrador']) ?? false;
+    }
+}
+
+if (!function_exists('userCanSeeFinancials')) {
+    /** Reportes / dashboard con ganancias y métricas sensibles */
+    function userCanSeeFinancials(?\App\Models\User $user = null): bool
+    {
+        $user ??= currentUser();
+
+        return $user !== null && !$user->hasRole('Colaborador');
+    }
+}
+
+if (!function_exists('userCanOperatePos')) {
+    /** Caja y ventas del día a día (incluye Colaborador) */
+    function userCanOperatePos(?\App\Models\User $user = null): bool
+    {
+        return ($user ?? currentUser()) !== null;
+    }
+}
+
+if (!function_exists('userCanManageUsers')) {
+    function userCanManageUsers(?\App\Models\User $user = null): bool
+    {
+        return userHasAdminAccess($user);
+    }
+}
+
+if (!function_exists('userCanManageSettings')) {
+    function userCanManageSettings(?\App\Models\User $user = null): bool
+    {
+        return userHasAdminAccess($user);
+    }
+}
+
+if (!function_exists('userCanManageStock')) {
+    /** Ver cantidades / bajar o eliminar stock */
+    function userCanManageStock(?\App\Models\User $user = null): bool
+    {
+        return !userIsCollaborator($user);
+    }
+}
+
 if (!function_exists('hint_info_tooltip')) {
     /**
      * Crea un hintInfoTooltip con tooltip para componentes de Filament

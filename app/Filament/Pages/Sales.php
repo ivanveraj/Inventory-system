@@ -2,7 +2,7 @@
 
 namespace App\Filament\Pages;
 
-use App\Filament\Pages\Dashboard;
+use App\Filament\Pages\CashRegister;
 use App\Http\Traits\GeneralTrait;
 use App\Traits\NotificationTrait;
 use App\Http\Traits\SaleTrait;
@@ -11,6 +11,7 @@ use App\Http\Traits\TableTrait;
 use App\Models\SaleTable;
 use App\Tables\Columns\ProductsColumn;
 use App\Enums\TableType;
+use App\Traits\HandlesSplitPayments;
 use Carbon\Carbon;
 use Filament\Actions\Action as ActionsAction;
 use Filament\Forms\Concerns\InteractsWithForms;
@@ -24,19 +25,22 @@ use Filament\Tables\Table;
 use Livewire\Attributes\On;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Actions\Concerns\InteractsWithActions;
-use Filament\Forms\Components\TextInput;
-use App\Filament\Pages\CashRegister;
 
 class Sales extends Page implements HasTable, HasForms, HasActions
 {
     use InteractsWithTable, InteractsWithForms, InteractsWithActions;
-    use SaleTrait, NotificationTrait, SettingTrait, GeneralTrait, TableTrait;
+    use SaleTrait, NotificationTrait, SettingTrait, GeneralTrait, TableTrait, HandlesSplitPayments;
 
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-s-currency-dollar';
     protected string $view = 'filament.pages.sales';
     protected static ?string $title = 'Ventas';
 
     public $day, $minPrice, $minTime, $priceXHour;
+
+    public static function canAccess(): bool
+    {
+        return userCanOperatePos();
+    }
 
     public function mount()
     {
@@ -48,50 +52,6 @@ class Sales extends Page implements HasTable, HasForms, HasActions
         $this->minPrice = $settings['PrecioMinimo'];
         $this->minTime = $settings['TiempoMinimo'];
         $this->priceXHour = $this->getPrecioActual();
-    }
-
-    protected function getHeaderActions(): array
-    {
-        return [
-            ActionsAction::make('endDay')->label('Finalizar Día')
-                ->icon('heroicon-o-clock')->color('danger')
-                ->requiresConfirmation()
-                ->hidden(fn() => !$this->day)
-                ->modalHeading('Confirmación de Cierre')
-                ->modalDescription('Está a punto de finalizar el día. Asegúrese de que todas las ventas estén cerradas antes de continuar. Este proceso no se puede deshacer.')
-                ->modalSubmitActionLabel('Sí, finalizar día')
-                ->modalCancelActionLabel('Cancelar')
-                ->schema([
-                    TextInput::make('cash_left_for_next_day')->label('Dinero Base para el día siguiente')
-                        ->required()->numeric()->prefix('$')
-                        ->hintIcon(...hint_info_tooltip('Este es el dinero base para el día siguiente. Se usará para calcular el saldo de la caja al finalizar el día.'))
-                ])
-                ->action(function (array $data) {
-                    $sales = SaleTable::where('type', 1)->get();
-                    foreach ($sales as $sale) {
-                        if (!is_null($sale->start_time)) {
-                            return self::customNotification('error', 'Error', 'Debe cerrar todas las ventas de las mesas para proceder.');
-                        }
-                    }
-
-                    // Verificar si hay ventas generales (type 2) abiertas
-                    $couldGeneral = SaleTable::where('type', 2)->first();
-                    if (!is_null($couldGeneral)) {
-                        return self::customNotification('error', 'Error', 'Debe cerrar todas las ventas generales para proceder.');
-                    }
-
-                    // Finalizar el día
-                    $day = getDay();
-                    $day->cash_left_for_next_day = $data['cash_left_for_next_day'];
-                    $day->status = 'closed';
-                    $day->finish_day = now();
-                    $day->save();
-
-                    // Notificación de éxito
-                    self::customNotification('success', 'Éxito', 'El día ha sido finalizado correctamente.');
-                    return redirect()->to(Dashboard::getUrl());
-                })
-        ];
     }
 
     public function table(Table $table): Table
@@ -220,6 +180,8 @@ class Sales extends Page implements HasTable, HasForms, HasActions
                         $priceTime = $timeCharge['price_time'];
                         $total = $priceTime + $productsTotal;
 
+                        $this->initSplitPayments((float) $total, $record->id);
+
                         return view('filament.pages.sales.detail', [
                             'sale' => $record,
                             'extras' => $record->Extras,
@@ -229,15 +191,13 @@ class Sales extends Page implements HasTable, HasForms, HasActions
                             'timeFree' => $timeCharge['time_free'],
                         ]);
                     })
-                    ->modalSubmitActionLabel('Pagado')
                     ->action(function ($record) {
-                        $receiptData = $this->endSale($record);
-                        
+                        $receiptData = $this->endSale($record, $this->splitPayments);
+
                         $this->dispatch('stopTimer', id: $record->id);
                         $this->dispatch('refreshExtrasColumn');
                         $this->resetTable();
 
-                        // Guardar e imprimir recibo
                         session(['receipt_data' => $receiptData]);
                         $this->dispatch('printReceipt', url: route('receipt.print'));
                     })

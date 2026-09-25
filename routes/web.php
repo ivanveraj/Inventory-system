@@ -1,12 +1,5 @@
 <?php
 
-use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\Product\ProductController;
-use App\Http\Controllers\Rol\RolController;
-use App\Http\Controllers\Sale\SaleController;
-use App\Http\Controllers\Settings\SettingsController;
-use App\Http\Controllers\Table\TableController;
-use App\Http\Controllers\User\UserController;
 use Illuminate\Support\Facades\Route;
 
 /*

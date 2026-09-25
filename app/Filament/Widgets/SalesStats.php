@@ -14,6 +14,11 @@ class SalesStats extends BaseWidget
 {
     use DashboardTrait, SettingTrait, TableTrait;
 
+    public static function canView(): bool
+    {
+        return userCanSeeFinancials();
+    }
+
     protected function getColumns(): int
     {
         return 4;

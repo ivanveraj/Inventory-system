@@ -38,4 +38,9 @@ class HistorySale extends Model
     {
         return $this->hasMany(HistoryProductSale::class, 'history_sale');
     }
+
+    public function payments()
+    {
+        return $this->hasMany(HistorySalePayment::class, 'history_sale_id');
+    }
 }

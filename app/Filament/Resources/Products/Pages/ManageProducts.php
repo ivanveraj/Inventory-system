@@ -18,18 +18,31 @@ class ManageProducts extends ManageRecords
     {
         return [
             CreateAction::make('create_product')->label('Añadir producto')
-                ->icon('heroicon-o-plus')->slideOver(),
+                ->icon('heroicon-o-plus')->slideOver()
+                ->mutateDataUsing(function (array $data): array {
+                    if (!userCanManageStock()) {
+                        $data['buyprice'] = $data['buyprice'] ?? 0;
+                        $data['amount'] = $data['amount'] ?? 0;
+                    }
+
+                    return $data;
+                }),
             ExportAction::make('export')
                 ->label('Exportar Inventario')
                 ->icon('heroicon-o-arrow-down-tray')
                 ->color('success')
+                ->visible(fn() => userCanManageStock())
                 ->exporter(ProductExporter::class)
-                ->formats([ExportFormat::Xlsx,]),
+                ->formats([ExportFormat::Xlsx]),
         ];
     }
 
     protected function getHeaderWidgets(): array
     {
+        if (!userCanManageStock()) {
+            return [];
+        }
+
         return [
             InventoryStats::class,
         ];

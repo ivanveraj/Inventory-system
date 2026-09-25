@@ -26,11 +26,12 @@ use Filament\Tables\Table;
 use Livewire\Attributes\On;
 use Livewire\Component;
 use App\Traits\SaleTrait as TraitsSaleTrait;
+use App\Traits\HandlesSplitPayments;
 
 class GeneralSalesTable extends Component implements HasForms, HasTable, HasActions
 {
     use InteractsWithTable, InteractsWithForms, InteractsWithActions;
-    use SaleTrait, NotificationTrait, ProductTrait, TraitsSaleTrait;
+    use SaleTrait, NotificationTrait, ProductTrait, TraitsSaleTrait, HandlesSplitPayments;
 
     public function table(Table $table): Table
     {
@@ -76,21 +77,19 @@ class GeneralSalesTable extends Component implements HasForms, HasTable, HasActi
                     ->modalCancelActionLabel('Cerrar')
                     ->slideOver()
                     ->modalContent(function ($record) {
-                        $total = 0;
+                        $total = $record->Extras->sum('total');
+                        $this->initSplitPayments((float) $total, $record->id);
 
-                        $extras = $record->Extras;
-                        foreach ($extras as $ext) {
-                            $total += $ext->total;
-                        }
-
-                        return view('filament.pages.sales.detail', ['sale' => $record, 'extras' => $record->Extras, 'total' => $total]);
+                        return view('filament.pages.sales.detail', [
+                            'sale' => $record,
+                            'extras' => $record->Extras,
+                            'total' => $total,
+                        ]);
                     })
-                    ->modalSubmitActionLabel('Pagado')
                     ->action(function ($record) {
-                        $receiptData = $this->endSale($record);
+                        $receiptData = $this->endSale($record, $this->splitPayments);
                         $this->resetTable();
 
-                        // Guardar e imprimir recibo
                         session(['receipt_data' => $receiptData]);
                         $this->dispatch('printReceipt', url: route('receipt.print'));
                     }),

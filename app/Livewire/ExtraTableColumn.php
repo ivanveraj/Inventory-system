@@ -103,14 +103,38 @@ class ExtraTableColumn extends Component implements HasForms, HasActions
     public function updateExtra($extraId, $newAmount)
     {
         $extra = Extra::find($extraId);
-        if ($extra) {
-            $extra->update([
-                'amount' => $newAmount,
-                'total' => $newAmount * $extra->price
-            ]);
-
-            $this->dispatch('update-table');
+        if (!$extra) {
+            return;
         }
+
+        $newAmount = max(1, (int) round($newAmount));
+        $diff = $newAmount - (int) $extra->amount;
+
+        if ($diff === 0) {
+            return;
+        }
+
+        $product = $extra->Product;
+        if (is_null($product)) {
+            return $this->customNotification('error', 'Error', 'El producto no existe.');
+        }
+
+        if ($diff > 0) {
+            if ($product->amount < $diff) {
+                return $this->customNotification('error', 'Error', 'El producto no tiene la cantidad suficiente.');
+            }
+            $this->discount($product, $diff);
+        } else {
+            $this->addAmount($product, abs($diff));
+        }
+
+        $extra->update([
+            'amount' => $newAmount,
+            'total' => $newAmount * $extra->price,
+        ]);
+
+        $this->dispatch('update-table');
+        $this->dispatch('refreshExtrasColumn');
     }
 
     #[On('refreshExtrasColumn')]

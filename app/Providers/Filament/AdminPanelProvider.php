@@ -45,42 +45,70 @@ class AdminPanelProvider extends PanelProvider
             ->maxContentWidth('full')
             ->topNavigation()
             ->databaseNotifications()
+            ->homeUrl(fn(): string => userIsCollaborator()
+                ? Sales::getUrl()
+                : Dashboard::getUrl())
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\\Filament\\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\\Filament\\Pages')
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\\Filament\\Widgets')
             ->navigation(function (NavigationBuilder $builder): NavigationBuilder {
-                return $builder->items([
-                    NavigationItem::make('Reportes')
+                $items = [];
+
+                if (userCanSeeFinancials()) {
+                    $items[] = NavigationItem::make('Reportes')
                         ->url(fn(): string => Dashboard::getUrl())
-                        ->icon('heroicon-o-chart-bar'),
-                    NavigationItem::make('Caja')
+                        ->icon('heroicon-o-chart-bar');
+                }
+
+                if (userCanOperatePos()) {
+                    $items[] = NavigationItem::make('Caja')
                         ->url(fn() => CashRegister::getUrl())
-                        ->icon('heroicon-o-banknotes'),
-                    NavigationItem::make('Ventas')
+                        ->icon('heroicon-o-banknotes');
+                    $items[] = NavigationItem::make('Ventas')
                         ->url(fn() => Sales::getUrl())
-                        ->icon('heroicon-o-shopping-cart'),
-                ])->groups([
-                    NavigationGroup::make()->label('Negocio')
-                        ->icon('heroicon-o-rectangle-stack')
-                        ->items([
-                            NavigationItem::make('Proveedores')
-                                ->url(fn() => SupplierResource::getUrl()),
-                            NavigationItem::make('Inventario')
-                                ->url(fn() => ProductResource::getUrl()),
+                        ->icon('heroicon-o-shopping-cart');
+                }
+
+                $negocioItems = [
+                    NavigationItem::make('Proveedores')
+                        ->url(fn() => SupplierResource::getUrl()),
+                    NavigationItem::make('Inventario')
+                        ->url(fn() => ProductResource::getUrl()),
+                ];
+
+                if (!userIsCollaborator()) {
+                    $negocioItems = [
+                        NavigationItem::make('Proveedores')
+                            ->url(fn() => SupplierResource::getUrl()),
+                        NavigationItem::make('Inventario')
+                            ->url(fn() => ProductResource::getUrl()),
+                        ...(userCanManageSettings() ? [
                             NavigationItem::make('Configuraciones')
                                 ->url(fn() => SettingResource::getUrl()),
-                            NavigationItem::make('Mesas')
-                                ->url(fn() => TableResource::getUrl()),
-                        ]),
-                    NavigationGroup::make()->label('Usuarios')
+                        ] : []),
+                        NavigationItem::make('Mesas')
+                            ->url(fn() => TableResource::getUrl()),
+                    ];
+                }
+
+                $groups = [
+                    NavigationGroup::make()->label('Negocio')
+                        ->icon('heroicon-o-rectangle-stack')
+                        ->items($negocioItems),
+                ];
+
+                if (userCanManageUsers()) {
+                    $groups[] = NavigationGroup::make()->label('Usuarios')
                         ->icon('heroicon-o-user-group')
                         ->items([
                             NavigationItem::make('Usuarios')
                                 ->url(fn() => UserResource::getUrl()),
                             NavigationItem::make('Roles')
-                                ->url(fn() => RoleResource::getUrl())
-                        ]),
-                ]);
+                                ->url(fn() => RoleResource::getUrl()),
+                        ]);
+                }
+
+                return $builder->items($items)->groups($groups);
             })
             ->userMenuItems([
                 'profile' => fn(Action $action) => $action->label('Perfil')

@@ -4,17 +4,7 @@
             {{ $this->table }}
         </div>
 
-        <x-filament::section class="h-fit col-span-2">
-            <x-slot name="heading">
-                Venta Rápida
-            </x-slot>
-            <x-slot name="description">
-                Agrega productos y procesa la venta rápidamente
-            </x-slot>
-
-            @livewire('quick-sale-form')
-            
-        </x-filament::section>
+        @livewire('quick-sale-form')
     </div>
 
     @if ($this->day)

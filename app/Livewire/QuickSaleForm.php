@@ -5,7 +5,9 @@ namespace App\Livewire;
 use App\Enums\PaymentMethods;
 use App\Http\Traits\NotificationTrait;
 use App\Http\Traits\ProductTrait;
+use App\Http\Traits\SaleTrait as HttpSaleTrait;
 use App\Traits\SaleTrait;
+use App\Traits\HandlesSplitPayments;
 use App\Models\Extra;
 use App\Models\Product;
 use App\Models\SaleTable;
@@ -25,7 +27,7 @@ use Filament\Schemas\Components\Utilities\Get;
 class QuickSaleForm extends Component implements HasActions, HasSchemas
 {
     use InteractsWithSchemas, InteractsWithActions;
-    use SaleTrait, NotificationTrait, ProductTrait;
+    use HttpSaleTrait, SaleTrait, NotificationTrait, ProductTrait, HandlesSplitPayments;
 
     public ?array $data = [];
     public ?int $saleId = null;
@@ -43,17 +45,18 @@ class QuickSaleForm extends Component implements HasActions, HasSchemas
         }
 
         $this->saleId = $sale->id;
+        $totalSale = (float) $sale->extras->sum('total');
         $this->data = [
             'client' => $sale->client,
-            'payment_method' => 'efectivo',
             'products' => $sale->extras->map(fn(Extra $extra) => [
                 'product_id' => $extra->product_id,
                 'amount' => $extra->amount,
                 'price' => $extra->price,
                 'total' => $extra->total,
             ])->values()->toArray(),
-            'total_sale' => $sale->extras->sum('total'),
+            'total_sale' => $totalSale,
         ];
+        $this->initSplitPayments($totalSale, $sale->id, force: true);
 
         $this->form->fill($this->data);
     }
@@ -75,9 +78,6 @@ class QuickSaleForm extends Component implements HasActions, HasSchemas
                             $sale->save();
                         }
                     }),
-                Select::make('payment_method')->label('Método de Pago')
-                    ->options(PaymentMethods::class)
-                    ->selectablePlaceholder(false)->required(),
                 Repeater::make('products')->label('Productos')
                     ->compact()->columns(4)->deletable()->reorderable(false)
                     ->table([
@@ -195,22 +195,29 @@ class QuickSaleForm extends Component implements HasActions, HasSchemas
     {
         if ($this->saleId) {
             $this->data['total_sale'] = Extra::where('sale_id', $this->saleId)->sum('total');
-            return;
+        } else {
+            $products = $this->form->getState()['products'] ?? [];
+            $this->data['total_sale'] = collect($products)->sum(function (array $item): float {
+                $productId = $item['product_id'] ?? null;
+                $amount = (int) ($item['amount'] ?? 0);
+
+                if (!$productId || $amount <= 0) {
+                    return 0;
+                }
+
+                $product = $this->getProductActive($productId);
+
+                return $product ? ($product->saleprice * $amount) : 0;
+            });
         }
 
-        $products = $this->form->getState()['products'] ?? [];
-        $this->data['total_sale'] = collect($products)->sum(function (array $item): float {
-            $productId = $item['product_id'] ?? null;
-            $amount = (int) ($item['amount'] ?? 0);
-
-            if (!$productId || $amount <= 0) {
-                return 0;
-            }
-
-            $product = $this->getProductActive($productId);
-
-            return $product ? ($product->saleprice * $amount) : 0;
-        });
+        $this->payableTotal = round((float) $this->data['total_sale'], 2);
+        if (count($this->splitPayments) <= 1) {
+            $this->splitPayments = [[
+                'payment_method' => $this->splitPayments[0]['payment_method'] ?? PaymentMethods::EFECTIVO->value,
+                'amount' => $this->payableTotal > 0 ? $this->payableTotal : null,
+            ]];
+        }
     }
 
 
@@ -279,15 +286,12 @@ class QuickSaleForm extends Component implements HasActions, HasSchemas
         $sale = SaleTable::findOrFail($this->saleId);
         $sale->update([
             'client' => $formData['client'],
-            'payment_method' => $formData['payment_method']->value,
             'state' => 1,
         ]);
 
-        $receiptData = $this->endSale($sale);
-        
-        // Agregar/sobreescribir campos específicos de venta rápida
-        $receiptData['payment_method'] = $formData['payment_method']->getLabel();
-        $receiptData['sale_random_id'] = now()->format('Ymd') . '-' . str_pad($receiptData['sale_id'], 5, '0', STR_PAD_LEFT);
+        $this->payableTotal = round((float) ($this->data['total_sale'] ?? 0), 2);
+        $receiptData = $this->endSale($sale, $this->splitPayments);
+        $receiptData['sale_random_id'] = now()->format('Ymd') . '-' . str_pad((string) $receiptData['history_sale_id'], 5, '0', STR_PAD_LEFT);
 
         session(['receipt_data' => $receiptData]);
         $this->dispatch('printReceipt', url: route('receipt.print'));

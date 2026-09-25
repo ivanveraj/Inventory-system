@@ -13,6 +13,11 @@ class CashRegisterStats extends BaseWidget
 {
     use SettingTrait, TableTrait;
 
+    public static function canView(): bool
+    {
+        return userCanOperatePos();
+    }
+
     protected function getColumns(): int
     {
         return 6;
@@ -55,9 +60,11 @@ class CashRegisterStats extends BaseWidget
             Stat::make('Ventas Totales', formatMoney($totalSales))
                 ->description('Ventas del día')
                 ->color('success')->icon('heroicon-o-currency-dollar'),
-            Stat::make('Ganancias Netas', formatMoney($netProfit))
-                ->description('V+I-G-R=Ganancias')
-                ->color('gray')->icon('heroicon-o-chart-bar'),
+            ...(!userIsCollaborator() ? [
+                Stat::make('Ganancias Netas', formatMoney($netProfit))
+                    ->description('V+I-G-R=Ganancias')
+                    ->color('gray')->icon('heroicon-o-chart-bar'),
+            ] : []),
             Stat::make('Gastos', formatMoney($totalExpenses))
                 ->description('Gastos registrados')
                 ->color('danger')

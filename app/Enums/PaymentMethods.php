@@ -27,4 +27,17 @@ enum PaymentMethods: string implements HasLabel
     {
         return self::from($enum)->getLabel();
     }
+
+    public static function options(): array
+    {
+        return collect(self::cases())
+            ->mapWithKeys(fn(self $case) => [$case->value => $case->getLabel()])
+            ->all();
+    }
+
+    /** @return list<self> */
+    public static function realCases(): array
+    {
+        return self::cases();
+    }
 }

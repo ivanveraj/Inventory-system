@@ -52,21 +52,29 @@ class ProductResource extends Resource
                 ->columnSpanFull(),
             TextInput::make('buyprice')->label('Precio de Compra')
                 ->placeholder('Ingrese el precio de compra (ej. 1500)')
-                ->required()->numeric()->reactive(),
+                ->numeric()->reactive()
+                ->required(fn() => userCanManageStock())
+                ->visible(fn() => userCanManageStock())
+                ->dehydrated(fn() => userCanManageStock()),
             TextInput::make('saleprice')->label('Precio de Venta')
                 ->placeholder('Ingrese el precio de venta (ej. 2000)')
-                ->required()->numeric()->reactive()->gte('buyprice'),
+                ->required()->numeric()->reactive()
+                ->rule(fn() => userCanManageStock() ? 'gte:buyprice' : null),
             TextInput::make('amount')->label('Cantidad en Inventario')
                 ->placeholder('Ingrese la cantidad disponible')
-                ->required()->numeric()
-                ->visible(fn()=> auth()->user()->hasRole('SuperAdmin')),
+                ->numeric()
+                ->required(fn() => userCanManageStock())
+                ->visible(fn() => userCanManageStock())
+                ->dehydrated(fn() => userCanManageStock()),
             Toggle::make('is_activated')->label('Activado')
                 ->default(true)->inline(false),
             Toggle::make('has_stock_alert')->label('Activar Alerta de Stock')
-                ->default(true)->reactive()->inline(false),
+                ->default(true)->reactive()->inline(false)
+                ->visible(fn() => userCanManageStock()),
             TextInput::make('min_stock_alert')->label('Alerta de Stock Mínimo')
                 ->placeholder('Ingrese la cantidad mínima para la alerta')
                 ->required()->numeric()->reactive()
+                ->visible(fn() => userCanManageStock())
                 ->hidden(fn($get) => !$get('has_stock_alert')),
             TextInput::make('barcode')->label('Código de Barras')
                 ->placeholder('Ingrese el código de barras del producto')
@@ -84,9 +92,11 @@ class ProductResource extends Resource
                     ->searchable()->sortable(),
                 TextColumn::make('amount')->label('Cantidad')
                     ->alignCenter()->sortable()
+                    ->visible(fn() => userCanManageStock())
                     ->color(fn($record) => $record->has_stock_alert && $record->amount < $record->min_stock_alert ? 'danger' : null),
                 TextColumn::make('buyprice')->label('Compra')
                     ->formatStateUsing(fn($state) => formatMoney($state))
+                    ->visible(fn() => userCanManageStock())
                     ->toggleable(isToggledHiddenByDefault: true)->sortable(),
                 TextColumn::make('saleprice')->label('Venta')
                     ->html()->sortable()
@@ -108,6 +118,7 @@ class ProductResource extends Resource
                 Filter::make('stock_alert')
                     ->label('Productos con Alerta de Stock')
                     ->toggle()
+                    ->visible(fn() => userCanManageStock())
                     ->query(function ($query) {
                         return $query->where('has_stock_alert', true)
                             ->whereColumn('amount', '<', 'min_stock_alert');
@@ -126,6 +137,7 @@ class ProductResource extends Resource
                 Action::make('nuevo_inventario')->hiddenLabel()
                     ->icon('heroicon-o-adjustments-horizontal')
                     ->color('success')
+                    ->visible(fn() => userCanManageStock())
                     ->modalHeading('Añadir inventario')
                     ->modalSubmitActionLabel('Añadir')
                     ->modalCancelActionLabel('Cancelar')
@@ -163,7 +175,7 @@ class ProductResource extends Resource
                     ->hiddenLabel()
                     ->color('danger')
                     ->label('Actualizar Stock')
-                    /*  ->hidden(fn() => !Auth::user()->hasRole('Super Admin')) */
+                    ->visible(fn() => userCanManageStock())
                     ->schema([
                         Grid::make()
                             ->schema([
@@ -181,10 +193,15 @@ class ProductResource extends Resource
                     }),
                 EditAction::make('edit')->slideOver(),
                 DeleteAction::make('delete')
+                    ->visible(fn() => userCanManageStock()),
             ])
             ->deferLoading();
     }
 
+    public static function canDelete($record): bool
+    {
+        return userCanManageStock();
+    }
 
     public static function getPages(): array
     {

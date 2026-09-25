@@ -17,6 +17,11 @@ class RoleResource extends Resource
     protected static ?string $model = Role::class;
     protected static ?string $recordTitleAttribute = 'Role';
 
+    public static function canViewAny(): bool
+    {
+        return userCanManageUsers();
+    }
+
     public static function form(Schema $schema): Schema
     {
         return $schema

@@ -121,11 +121,8 @@ trait SaleTrait
 
     public function getTotalSale($sale)
     {
-        $productsTotal = 0;
-        foreach ($this->getExtrasSale($sale->id) as $extra) {
-            $productsTotal += $extra->saleprice * $extra->amount;
-        }
-
+        // Usar extras.total (precio cobrado al agregar), no el saleprice actual del producto
+        $productsTotal = $sale->extras()->sum('total');
         $timeCharge = $this->resolveTimeCharge($sale, $productsTotal);
 
         return $timeCharge['price_time'] + $productsTotal;
@@ -161,7 +158,7 @@ trait SaleTrait
         }
 
         if ($productsTotal === null) {
-            $productsTotal = $sale->Extras->sum('total');
+            $productsTotal = $sale->extras->sum('total');
         }
 
         $realTime = DateDifference(date('Y-m-d H:i:s'), $sale->start_time);
@@ -189,78 +186,170 @@ trait SaleTrait
         return $result;
     }
 
-    public function endSale($sale): array
+    public function getSalePayableTotal($sale): float
     {
-        $profit = 0;
-        $productsTotal = $sale->Extras->sum('total');
+        $productsTotal = (float) $sale->extras->sum('total');
         $timeCharge = $this->resolveTimeCharge($sale, $productsTotal);
 
-        $time = $timeCharge['time'];
-        $realTime = $timeCharge['real_time'];
-        $priceTime = $timeCharge['price_time'];
-        $minTimeApplied = $timeCharge['min_time_applied'];
-        $minTimeValue = $timeCharge['min_time_value'];
-        $total = $priceTime;
+        return (float) ($timeCharge['price_time'] + $productsTotal);
+    }
 
-        $client = ($sale->type == 1) ? ($sale->Table ? $sale->Table->name : 'Mesa X') : ($sale->client ?? 'Sin nombre');
-        $historySale = $this->createHistorySale($client, 0, $priceTime, $time, Auth::id());
+    /**
+     * @param  array<int, array{payment_method?: mixed, amount?: mixed}>  $payments
+     * @return array<int, array{payment_method: string, amount: float}>
+     */
+    public function normalizePayments(array $payments): array
+    {
+        return collect($payments)
+            ->map(function (array $payment): array {
+                $method = $payment['payment_method'] ?? null;
+                if ($method instanceof PaymentMethods) {
+                    $method = $method->value;
+                }
 
-        // Preparar items para el recibo
-        $items = [];
-        foreach ($sale->Extras as $extra) {
-            $total += $extra->total;
-            $profit += ($extra->product->saleprice - $extra->product->buyprice) * $extra->amount;
-            $this->createHistoryProductSale($historySale->id, $extra->product_id, $extra->amount, $extra->product->saleprice);
+                return [
+                    'payment_method' => is_string($method) ? $method : null,
+                    'amount' => round((float) ($payment['amount'] ?? 0), 2),
+                ];
+            })
+            ->filter(fn(array $payment) => $payment['payment_method'] && $payment['amount'] > 0)
+            ->values()
+            ->all();
+    }
 
-            $items[] = [
-                'name' => $extra->name,
-                'amount' => $extra->amount,
-                'price' => $extra->price,
-                'total' => $extra->total,
-            ];
+    /**
+     * @param  array<int, array{payment_method: string, amount: float}>  $payments
+     */
+    public function assertPaymentsMatchTotal(array $payments, float $total): void
+    {
+        $total = round($total, 2);
+        $paid = round(collect($payments)->sum('amount'), 2);
+
+        if ($payments === [] || abs($paid - $total) > 0.009) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'payments' => "Los pagos deben sumar exactamente " . formatMoney($total) . ". Pagado: " . formatMoney($paid) . ".",
+            ]);
         }
+    }
 
-        $profit += $priceTime;
+    /**
+     * @param  array<int, array{payment_method: string, amount: float}>  $payments
+     * @return array<int, array{payment_method: string, amount: float}>
+     */
+    public function formatPaymentsForReceipt(array $payments): array
+    {
+        return collect($payments)
+            ->map(fn(array $payment) => [
+                'payment_method' => PaymentMethods::tryFrom($payment['payment_method'])?->getLabel() ?? $payment['payment_method'],
+                'amount' => $payment['amount'],
+            ])
+            ->all();
+    }
 
-        // Actualizar las ganancias del día
-        $day = getDay();
-        $day->total += $total;
-        $day->profit += $profit;
-        $day->save();
+    public function endSale($sale, array $payments = []): array
+    {
+        $receiptData = DB::transaction(function () use ($sale, $payments) {
+            $sale->loadMissing(['extras.product', 'table']);
 
-        $historySale->total = $total;
-        $historySale->save();
+            $profit = 0;
+            $productsTotal = $sale->extras->sum('total');
+            $timeCharge = $this->resolveTimeCharge($sale, $productsTotal);
 
-        // Datos del recibo antes de eliminar
-        $receiptData = [
-            'sale_id' => $sale->id,
-            'history_sale_id' => $historySale->id,
-            'client' => $client,
-            'payment_method' => PaymentMethods::from($sale->payment_method)->getLabel(),
-            'time' => $time,
-            'real_time' => $realTime,
-            'min_time_applied' => $minTimeApplied,
-            'min_time_value' => $minTimeValue,
-            'price_time' => $priceTime,
-            'time_free' => $timeCharge['time_free'],
-            'start_time' => $sale->start_time ? \Carbon\Carbon::parse($sale->start_time)->format('d/m/Y H:i') : null,
-            'end_time' => now()->format('d/m/Y H:i'),
-            'items' => $items,
-            'total' => $total,
-            'date' => now()->format('d/m/Y H:i'),
-        ];
+            $time = $timeCharge['time'];
+            $realTime = $timeCharge['real_time'];
+            $priceTime = $timeCharge['price_time'];
+            $minTimeApplied = $timeCharge['min_time_applied'];
+            $minTimeValue = $timeCharge['min_time_value'];
+            $total = round((float) ($priceTime + $productsTotal), 2);
 
-        // Eliminar la venta y registrar historial de mesas si aplica
-        if ($sale->type == 1) {
-            $this->deleteSaleAllTable($sale);
-            if ($sale->table?->usesTime()) {
-                $this->addTimeHistoryTable($day->id, $sale->table_id, $time, $priceTime);
+            $normalizedPayments = $this->normalizePayments($payments);
+            if ($normalizedPayments === []) {
+                $fallbackMethod = $sale->payment_method ?: PaymentMethods::EFECTIVO->value;
+                $normalizedPayments = [[
+                    'payment_method' => $fallbackMethod,
+                    'amount' => $total,
+                ]];
             }
-        } else {
-            $this->deleteSaleAll($sale);
-        }
+            $this->assertPaymentsMatchTotal($normalizedPayments, $total);
 
-        // Notificar el éxito de la operación
+            $client = ((int) $sale->type === 1)
+                ? ($sale->table?->name ?? 'Mesa X')
+                : ($sale->client ?? 'Sin nombre');
+
+            $historySale = $this->createHistorySale($client, 0, $priceTime, $time, Auth::id());
+
+            $items = [];
+            $runningTotal = $priceTime;
+            foreach ($sale->extras as $extra) {
+                $unitPrice = $extra->price;
+                $runningTotal += $extra->total;
+                $profit += ($unitPrice - ($extra->product?->buyprice ?? 0)) * $extra->amount;
+                $this->createHistoryProductSale($historySale->id, $extra->product_id, $extra->amount, $unitPrice);
+
+                $items[] = [
+                    'name' => $extra->name,
+                    'amount' => $extra->amount,
+                    'price' => $unitPrice,
+                    'total' => $extra->total,
+                ];
+            }
+
+            $profit += $priceTime;
+            $total = round((float) $runningTotal, 2);
+
+            foreach ($normalizedPayments as $payment) {
+                \App\Models\HistorySalePayment::create([
+                    'history_sale_id' => $historySale->id,
+                    'payment_method' => $payment['payment_method'],
+                    'amount' => $payment['amount'],
+                ]);
+            }
+
+            $day = getDay();
+            $day->total += $total;
+            $day->profit += $profit;
+            $day->save();
+
+            $historySale->total = $total;
+            $historySale->save();
+
+            $formattedPayments = $this->formatPaymentsForReceipt($normalizedPayments);
+
+            $receiptData = [
+                'sale_id' => $sale->id,
+                'history_sale_id' => $historySale->id,
+                'client' => $client,
+                'payment_method' => count($formattedPayments) === 1
+                    ? $formattedPayments[0]['payment_method']
+                    : 'Mixto',
+                'payments' => $formattedPayments,
+                'time' => $time,
+                'real_time' => $realTime,
+                'min_time_applied' => $minTimeApplied,
+                'min_time_value' => $minTimeValue,
+                'price_time' => $priceTime,
+                'time_free' => $timeCharge['time_free'],
+                'start_time' => $sale->start_time ? Carbon::parse($sale->start_time)->format('d/m/Y H:i') : null,
+                'end_time' => now()->format('d/m/Y H:i'),
+                'items' => $items,
+                'total' => $total,
+                'date' => now()->format('d/m/Y H:i'),
+            ];
+
+            if ((int) $sale->type === 1) {
+                $this->deleteSaleAllTable($sale);
+                $sale->payment_method = PaymentMethods::EFECTIVO->value;
+                $sale->save();
+                if ($sale->table?->usesTime()) {
+                    $this->addTimeHistoryTable($day->id, $sale->table_id, $time, $priceTime);
+                }
+            } else {
+                $this->deleteSaleAll($sale);
+            }
+
+            return $receiptData;
+        });
+
         $this->customNotification('success', 'Éxito', 'La venta se finalizó correctamente.');
 
         return $receiptData;

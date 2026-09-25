@@ -28,7 +28,7 @@ class HistorySales extends Component implements HasActions, HasSchemas, HasTable
     public function table(Table $table): Table
     {
         return $table->heading('Historial de ventas')
-            ->query(HistorySale::query()->where('day_id', $this->currentDay)->with('products.product'))
+            ->query(HistorySale::query()->where('day_id', $this->currentDay)->with(['products.product', 'payments']))
             ->defaultSort('created_at', 'desc')
             ->paginated(false)
             ->columns([
@@ -63,6 +63,20 @@ class HistorySales extends Component implements HasActions, HasSchemas, HasTable
                             TextEntry::make('price_time')->label('Precio tiempo')
                                 ->formatStateUsing(fn($state) => !$state ? '-' : formatMoney($state))
                                 ->visible(fn($record) => (float) $record->price_time > 0),
+                            RepeatableEntry::make('payments')->label('Pagos')
+                                ->columnSpanFull()
+                                ->visible(fn($record) => $record->payments->isNotEmpty())
+                                ->table([
+                                    TableColumn::make('Método'),
+                                    TableColumn::make('Monto')->alignEnd(),
+                                ])
+                                ->schema([
+                                    TextEntry::make('payment_method')->label('Método')
+                                        ->formatStateUsing(fn($state) => \App\Enums\PaymentMethods::tryFrom($state)?->getLabel() ?? $state),
+                                    TextEntry::make('amount')->label('Monto')
+                                        ->alignEnd()
+                                        ->formatStateUsing(fn($state) => formatMoney($state)),
+                                ]),
                             RepeatableEntry::make('products')->label('Productos')
                                 ->columnSpanFull()
                                 ->table([
@@ -90,11 +104,18 @@ class HistorySales extends Component implements HasActions, HasSchemas, HasTable
                 Action::make('print')->tooltip('Imprimir')
                     ->hiddenLabel()->icon('heroicon-o-printer')->color('gray')
                     ->action(function (HistorySale $record) {
+                        $record->loadMissing(['products.product', 'payments']);
+
                         $items = $record->products->map(fn($productSale) => [
                             'name' => $productSale->product->name ?? 'Producto',
                             'amount' => $productSale->amount,
                             'price' => $productSale->price,
                             'total' => $productSale->amount * $productSale->price,
+                        ])->values()->all();
+
+                        $payments = $record->payments->map(fn($payment) => [
+                            'payment_method' => \App\Enums\PaymentMethods::tryFrom($payment->payment_method)?->getLabel() ?? $payment->payment_method,
+                            'amount' => $payment->amount,
                         ])->values()->all();
 
                         $finishedAt = $record->created_at;
@@ -103,6 +124,8 @@ class HistorySales extends Component implements HasActions, HasSchemas, HasTable
                             'history_sale_id' => $record->id,
                             'sale_random_id' => ($finishedAt?->format('Ymd') ?? now()->format('Ymd')) . '-' . str_pad((string) $record->id, 5, '0', STR_PAD_LEFT),
                             'client' => $record->client ?? 'Venta General',
+                            'payment_method' => count($payments) === 1 ? ($payments[0]['payment_method'] ?? null) : (count($payments) > 1 ? 'Mixto' : null),
+                            'payments' => $payments,
                             'time' => $record->time,
                             'price_time' => $record->price_time,
                             'time_free' => (float) $record->price_time <= 0 && (float) $record->time > 0,

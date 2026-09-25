@@ -18,6 +18,11 @@ class SettingResource extends Resource
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-s-cog';
     protected static ?string $label = 'Configuraciones';
 
+    public static function canViewAny(): bool
+    {
+        return userCanManageSettings();
+    }
+
     public static function form(Schema $schema): Schema
     {
         return $schema

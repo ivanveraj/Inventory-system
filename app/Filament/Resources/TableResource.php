@@ -23,6 +23,11 @@ class TableResource extends Resource
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-s-table-cells';
     protected static ?string $label = 'Mesas';
 
+    public static function canViewAny(): bool
+    {
+        return !userIsCollaborator();
+    }
+
     public static function form(Schema $schema): Schema
     {
         return $schema

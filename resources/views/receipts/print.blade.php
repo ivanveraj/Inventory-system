@@ -134,7 +134,11 @@
     <div class="info">
         <p><strong>Fecha:</strong> {{ $data['date'] ?? now()->format('d/m/Y H:i') }}</p>
         <p><strong>Cliente:</strong> {{ $data['client'] ?? 'Venta General' }}</p>
-        @if (!empty($data['payment_method']))
+        @if (!empty($data['payments']) && count($data['payments']) > 0)
+            @foreach ($data['payments'] as $payment)
+                <p><strong>{{ $payment['payment_method'] ?? 'Pago' }}:</strong> {{ formatMoney($payment['amount'] ?? 0) }}</p>
+            @endforeach
+        @elseif (!empty($data['payment_method']))
             <p><strong>Metodo de Pago:</strong> {{ $data['payment_method'] }}</p>
         @endif
     </div>

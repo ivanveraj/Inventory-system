@@ -22,6 +22,11 @@ class SupplierResource extends Resource
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-user-group';
     protected static ?string $label = 'Proveedores';
 
+    public static function canViewAny(): bool
+    {
+        return userCanOperatePos();
+    }
+
     public static function form(Schema $schema): Schema
     {
         return $schema

@@ -16,6 +16,11 @@ use App\Filament\Pages\CashRegister;
 
 class HistoryDayOverview extends BaseWidget
 {
+    public static function canView(): bool
+    {
+        return userCanSeeFinancials();
+    }
+
     public function table(Table $table): Table
     {
         return $table
