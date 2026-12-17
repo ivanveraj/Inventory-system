@@ -40,8 +40,19 @@ class QuickSaleForm extends Component implements HasActions, HasSchemas
     public function syncSale()
     {
         $sale = SaleTable::with('extras')->where('type', 2)->where('state', 0)->latest()->first();
+
+        // Ya no se crea una venta vacía por defecto; solo se usa si ya existe una abierta
         if (!$sale) {
-            $sale = $this->createSaleTable(null, null, 0, 2, null);
+            $this->saleId = null;
+            $this->data = [
+                'client' => null,
+                'products' => [],
+                'total_sale' => 0,
+            ];
+            $this->initSplitPayments(0, null, force: true);
+            $this->form->fill($this->data);
+
+            return;
         }
 
         $this->saleId = $sale->id;
@@ -61,6 +72,21 @@ class QuickSaleForm extends Component implements HasActions, HasSchemas
         $this->form->fill($this->data);
     }
 
+    protected function ensureSale(): SaleTable
+    {
+        if ($this->saleId) {
+            $sale = SaleTable::find($this->saleId);
+            if ($sale) {
+                return $sale;
+            }
+        }
+
+        $sale = $this->createSaleTable(null, null, 0, 2, $this->data['client'] ?? null);
+        $this->saleId = $sale->id;
+
+        return $sale;
+    }
+
     public function form(Schema $schema): Schema
     {
         return $schema
@@ -68,6 +94,7 @@ class QuickSaleForm extends Component implements HasActions, HasSchemas
                 TextInput::make('client')->label('Cliente')
                     ->live()->placeholder('Nombre del cliente (opcional)')
                     ->afterStateUpdated(function (?string $state): void {
+                        $this->data['client'] = $state;
                         if (!$this->saleId) {
                             return;
                         }
@@ -223,7 +250,9 @@ class QuickSaleForm extends Component implements HasActions, HasSchemas
 
     protected function syncExtraAmount(Product $product, int $amount, ?int $previousAmount = null): bool
     {
-        $extra = Extra::where('sale_id', $this->saleId)->where('product_id', $product->id)->first();
+        $sale = $this->ensureSale();
+
+        $extra = Extra::where('sale_id', $sale->id)->where('product_id', $product->id)->first();
         $currentAmount = $previousAmount ?? ($extra?->amount ?? 0);
         $diff = $amount - $currentAmount;
 
@@ -239,7 +268,7 @@ class QuickSaleForm extends Component implements HasActions, HasSchemas
         }
 
         $extra ??= new Extra([
-            'sale_id' => $this->saleId,
+            'sale_id' => $sale->id,
             'product_id' => $product->id,
         ]);
 

@@ -7,9 +7,11 @@
         @livewire('quick-sale-form')
     </div>
 
+    {{-- Tabla de ventas generales oculta temporalmente
     @if ($this->day)
         @livewire('general-sales-table')
     @endif
+    --}}
 
     @push('scripts')
         <script>

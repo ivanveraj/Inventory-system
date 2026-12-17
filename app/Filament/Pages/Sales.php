@@ -103,6 +103,7 @@ class Sales extends Page implements HasTable, HasForms, HasActions
                     ->label('Tipo de mesa')
                     ->options([
                         TableType::WITH_TIME->value => TableType::WITH_TIME->getLabel(),
+                        TableType::GAMES->value => TableType::GAMES->getLabel(),
                         TableType::WITHOUT_TIME->value => TableType::WITHOUT_TIME->getLabel(),
                     ])
                     ->query(function ($query, array $data) {

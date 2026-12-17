@@ -175,15 +175,32 @@ trait SaleTrait
         $tiempoMinimo = $this->getSetting('TiempoMinimo');
         $result['min_time_value'] = $tiempoMinimo;
 
+        $precioHora = $this->getHourlyRateForTable($sale->table);
+
         if ($realTime < $tiempoMinimo) {
-            $result['price_time'] = $this->getSetting('PrecioMinimo');
+            // En juegos el mínimo se calcula proporcional a su tarifa/hora; en billar usa PrecioMinimo
+            $result['price_time'] = $sale->table?->isGames()
+                ? round(($precioHora / 60) * $tiempoMinimo)
+                : $this->getSetting('PrecioMinimo');
             $result['time'] = $tiempoMinimo;
             $result['min_time_applied'] = true;
         } else {
-            $result['price_time'] = round(($this->getPrecioActual() / 60) * $realTime);
+            $result['price_time'] = round(($precioHora / 60) * $realTime);
         }
 
         return $result;
+    }
+
+    /**
+     * Tarifa por hora según tipo de mesa: juegos usa PrecioHoraJuegos; billar usa franja horaria.
+     */
+    public function getHourlyRateForTable($table = null): float
+    {
+        if ($table?->isGames()) {
+            return (float) $this->getSetting('PrecioHoraJuegos');
+        }
+
+        return (float) $this->getPrecioActual();
     }
 
     public function getSalePayableTotal($sale): float

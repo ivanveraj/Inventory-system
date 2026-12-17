@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class Table extends Model
 {
     use HasFactory, SoftDeletes;
-    
+
     protected $fillable = [
         'name',
         'state',
@@ -22,6 +22,16 @@ class Table extends Model
     ];
 
     public function usesTime(): bool
+    {
+        return $this->type?->usesTime() ?? false;
+    }
+
+    public function isGames(): bool
+    {
+        return $this->type === TableType::GAMES;
+    }
+
+    public function isBilliards(): bool
     {
         return $this->type === TableType::WITH_TIME;
     }

@@ -55,7 +55,11 @@ class TableController extends Controller
     {
         $rq->validate([
             'name' => 'required|string',
-            'type' => 'nullable|in:' . TableType::WITH_TIME->value . ',' . TableType::WITHOUT_TIME->value,
+            'type' => 'nullable|in:' . implode(',', [
+                TableType::WITH_TIME->value,
+                TableType::GAMES->value,
+                TableType::WITHOUT_TIME->value,
+            ]),
         ]);
 
         $table = $this->createTable($rq->name);
@@ -83,7 +87,11 @@ class TableController extends Controller
         $rq->validate([
             'id' => 'required',
             'name' => 'required|string',
-            'type' => 'nullable|in:' . TableType::WITH_TIME->value . ',' . TableType::WITHOUT_TIME->value,
+            'type' => 'nullable|in:' . implode(',', [
+                TableType::WITH_TIME->value,
+                TableType::GAMES->value,
+                TableType::WITHOUT_TIME->value,
+            ]),
         ]);
 
         $table = $this->getTable($rq->id);
